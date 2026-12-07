@@ -1,0 +1,51 @@
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import FileExtensionValidator
+from django.db import models
+
+from .counties import COUNTY_CHOICES
+
+
+def max_5mb(f):
+    if f.size > 5 * 1024 * 1024:
+        raise ValidationError("File must be 5MB or smaller.")
+
+
+class Category(models.Model):
+    name = models.CharField(max_length=60, unique=True)
+    slug = models.SlugField(unique=True)
+    emoji = models.CharField(max_length=4, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name_plural = "categories"
+
+    def __str__(self):
+        return self.name
+
+
+class ProviderProfile(models.Model):
+    class Status(models.TextChoices):
+        UNVERIFIED = "unverified", "Unverified"
+        PENDING = "pending", "Pending review"
+        VERIFIED = "verified", "Verified"
+        REJECTED = "rejected", "Rejected"
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="provider_profile")
+    category = models.ForeignKey(Category, null=True, blank=True, on_delete=models.SET_NULL, related_name="providers")
+    county = models.CharField(max_length=30, choices=COUNTY_CHOICES, blank=True)
+    bio = models.TextField(max_length=1000, blank=True)
+    years_experience = models.PositiveSmallIntegerField(default=0)
+    starting_price = models.DecimalField(max_digits=9, decimal_places=2, null=True, blank=True)
+
+    id_number = models.CharField(max_length=8, blank=True)
+    id_document = models.FileField(
+        upload_to="id_docs/", blank=True,
+        validators=[FileExtensionValidator(["pdf", "jpg", "jpeg", "png"]), max_5mb],
+    )
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.UNVERIFIED)
+    rejection_reason = models.CharField(max_length=300, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.user.email} ({self.status})"

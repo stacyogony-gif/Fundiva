@@ -1,0 +1,14 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("", views.ProviderList.as_view()),
+    path("<int:pk>/", views.ProviderDetail.as_view()),
+    path("categories/", views.CategoryList.as_view()),
+    path("counties/", views.CountyList.as_view()),
+    path("me/", views.MyProfile.as_view()),
+    path("me/submit/", views.SubmitVerification.as_view()),
+    path("admin/", views.AdminProviderList.as_view()),
+    path("admin/<int:pk>/review/", views.AdminReview.as_view()),
+]

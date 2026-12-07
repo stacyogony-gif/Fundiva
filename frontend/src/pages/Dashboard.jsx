@@ -1,0 +1,200 @@
+import { useEffect, useState } from "react";
+import { Link, Navigate } from "react-router-dom";
+import { api } from "../api";
+import { useAuth } from "../AuthContext";
+import StatusBadge from "../components/StatusBadge";
+
+function CustomerDashboard({ user }) {
+  const firstName = user.first_name?.trim() || "there";
+
+  return (
+    <main className="container py-4 py-lg-5 dashboard">
+      <p className="dashboard-eyebrow mb-2">CUSTOMER DASHBOARD</p>
+      <h1 className="dashboard-title">Welcome back, {firstName}</h1>
+      <p className="text-muted mb-4">Find the right local professional for your next job.</p>
+
+      <section className="dashboard-hero card-auth p-4 p-lg-5 mb-4">
+        <div className="row align-items-center g-4">
+          <div className="col-lg-8">
+            <span className="dashboard-pill">A good job starts with the right fundi</span>
+            <h2 className="mt-3 mb-2">What do you need help with?</h2>
+            <p className="mb-0 opacity-75">
+              Explore service providers by category or county, compare their profiles, and choose who to contact.
+            </p>
+          </div>
+          <div className="col-lg-4 text-lg-end">
+            <Link to="/providers" className="btn btn-teal btn-lg">Find a fundi <span aria-hidden="true">→</span></Link>
+          </div>
+        </div>
+      </section>
+
+      <div className="row g-3">
+        <div className="col-md-6">
+          <section className="dashboard-panel h-100">
+            <div className="dashboard-icon" aria-hidden="true">⌕</div>
+            <h3 className="h5">Browse verified providers</h3>
+            <p className="text-muted mb-3">
+              Search for a service and narrow results by category or county.
+            </p>
+            <Link to="/providers" className="dashboard-text-link">Explore providers <span aria-hidden="true">→</span></Link>
+          </section>
+        </div>
+        <div className="col-md-6">
+          <section className="dashboard-panel h-100">
+            <div className="dashboard-icon dashboard-icon-trust" aria-hidden="true">✓</div>
+            <h3 className="h5">Look for the verified badge</h3>
+            <p className="text-muted mb-0">
+              Providers shown in search have been reviewed by Fundiva. Check their experience, service details, and location before reaching out.
+            </p>
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function ProviderDashboard({ user }) {
+  const [profile, setProfile] = useState(null);
+  const [profileState, setProfileState] = useState("loading");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setProfileState("loading");
+    api("/providers/me/")
+      .then((data) => {
+        if (active) {
+          setProfile(data);
+          setProfileState("ready");
+        }
+      })
+      .catch(() => {
+        if (active) setProfileState("error");
+      });
+    return () => { active = false; };
+  }, [retry]);
+
+  const firstName = user.first_name?.trim() || "there";
+  const checklist = profile && [
+    ["Service category", Boolean(profile.category)],
+    ["County", Boolean(profile.county)],
+    ["Service description", Boolean(profile.bio)],
+    ["National ID number", Boolean(profile.id_number)],
+    ["ID document", Boolean(profile.id_document)],
+  ];
+
+  const messages = {
+    unverified: {
+      title: "Complete your profile to get verified",
+      description: "Add your service details and identity document, then submit your profile for review by the Fundiva team.",
+      action: "Complete profile",
+    },
+    pending: {
+      title: "Your profile is being reviewed",
+      description: "A Fundiva administrator is checking your submitted details. You can return here to see your status; editing is paused during review.",
+      action: "View profile",
+    },
+    verified: {
+      title: "You’re verified and discoverable",
+      description: "Customers can now find your profile in the provider directory. Keep your service information up to date.",
+      action: "Manage profile",
+    },
+    rejected: {
+      title: "A few changes are needed",
+      description: profile?.rejection_reason || "Review your profile details and submit it again when ready.",
+      action: "Update and resubmit",
+    },
+  };
+  const statusMessage = profile ? messages[profile.status] : null;
+
+  return (
+    <main className="container py-4 py-lg-5 dashboard">
+      <p className="dashboard-eyebrow mb-2">PROVIDER DASHBOARD</p>
+      <h1 className="dashboard-title">Welcome back, {firstName}</h1>
+      <p className="text-muted mb-4">Manage your profile and keep track of your verification.</p>
+
+      {profileState === "loading" && (
+        <div className="dashboard-panel" role="status">Loading your provider profile…</div>
+      )}
+      {profileState === "error" && (
+        <div className="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <span>We couldn’t load your provider profile. Please try again.</span>
+          <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setRetry((value) => value + 1)}>
+            Try again
+          </button>
+        </div>
+      )}
+      {profile && statusMessage && (
+        <>
+          <section className={`dashboard-status dashboard-status-${profile.status} mb-4`}>
+            <div className="d-flex flex-wrap justify-content-between align-items-start gap-3">
+              <div>
+                <p className="dashboard-eyebrow mb-2">YOUR VERIFICATION</p>
+                <h2 className="h4 mb-2">{statusMessage.title}</h2>
+                <p className="mb-3">{statusMessage.description}</p>
+                <Link to="/provider/profile" className="btn btn-teal">{statusMessage.action}</Link>
+              </div>
+              <StatusBadge status={profile.status} />
+            </div>
+          </section>
+
+          <div className="row g-3">
+            <div className="col-lg-7">
+              <section className="dashboard-panel h-100">
+                <div className="d-flex justify-content-between align-items-center gap-3 mb-3">
+                  <div>
+                    <h3 className="h5 mb-1">Verification checklist</h3>
+                    <p className="text-muted small mb-0">These details are reviewed before your listing goes public.</p>
+                  </div>
+                  {profile.category_name && <span className="badge rounded-pill text-bg-light">{profile.category_name}</span>}
+                </div>
+                <ul className="dashboard-checklist list-unstyled mb-0">
+                  {checklist.map(([label, complete]) => (
+                    <li key={label} className="d-flex align-items-center gap-2 py-2">
+                      <span className={complete ? "checklist-mark is-complete" : "checklist-mark"} aria-hidden="true">
+                        {complete ? "✓" : "○"}
+                      </span>
+                      <span>{label}</span>
+                      <span className="ms-auto small text-muted">{complete ? "Added" : "Needed"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </div>
+            <div className="col-lg-5">
+              <section className="dashboard-panel h-100">
+                <div className="dashboard-icon dashboard-icon-trust" aria-hidden="true">i</div>
+                <h3 className="h5">Who verifies providers?</h3>
+                <p className="text-muted mb-0">
+                  Fundiva administrators review the information and ID document you submit. Your account is not verified automatically when you sign in.
+                </p>
+              </section>
+            </div>
+          </div>
+        </>
+      )}
+    </main>
+  );
+}
+
+export default function Dashboard() {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role === "customer") return <CustomerDashboard user={user} />;
+  if (user.role === "provider") return <ProviderDashboard user={user} />;
+
+  return (
+    <main className="container py-4 py-lg-5 dashboard">
+      <p className="dashboard-eyebrow mb-2">ADMIN WORKSPACE</p>
+      <h1 className="dashboard-title">Welcome back</h1>
+      <p className="text-muted mb-4">Review provider submissions and help keep the directory trustworthy.</p>
+      <section className="dashboard-panel dashboard-admin-panel">
+        <div>
+          <h2 className="h5">Provider verification queue</h2>
+          <p className="text-muted mb-0">Review identity documents and approve or reject pending profiles.</p>
+        </div>
+        <Link to="/admin/verification" className="btn btn-teal">Review providers <span aria-hidden="true">→</span></Link>
+      </section>
+    </main>
+  );
+}
