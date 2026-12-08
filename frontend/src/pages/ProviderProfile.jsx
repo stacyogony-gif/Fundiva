@@ -12,18 +12,40 @@ export default function ProviderProfile() {
   const [file, setFile] = useState(null);
   const [errs, setErrs] = useState({});
   const [msg, setMsg] = useState("");
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
-  const load = (p) => {
-    setP(p);
-    setF({ category: p.category ?? "", county: p.county, bio: p.bio, years_experience: p.years_experience,
-           starting_price: p.starting_price ?? "", id_number: p.id_number });
+  const load = (profile) => {
+    setP(profile);
+    setF({ category: profile.category ?? "", county: profile.county, bio: profile.bio, years_experience: profile.years_experience,
+           starting_price: profile.starting_price ?? "", id_number: profile.id_number });
   };
   useEffect(() => {
+    let active = true;
     Promise.all([api("/providers/me/"), api("/providers/categories/"), api("/providers/counties/")])
-      .then(([p, c, k]) => { load(p); setCats(c); setCounties(k); });
-  }, []);
+      .then(([profile, categories, countyOptions]) => {
+        if (active) {
+          load(profile);
+          setCats(categories);
+          setCounties(countyOptions);
+          setLoadError(false);
+        }
+      })
+      .catch(() => { if (active) setLoadError(true); });
+    return () => { active = false; };
+  }, [retry]);
 
-  if (!p) return null;
+  if (loadError) return (
+    <div className="container py-4" style={{ maxWidth: 680 }}>
+      <div className="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>We couldn’t load your provider profile. Please try again.</span>
+        <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setRetry((value) => value + 1)}>
+          Try again
+        </button>
+      </div>
+    </div>
+  );
+  if (!p) return <div className="container py-4 text-muted" role="status">Loading your provider profile…</div>;
   const locked = p.status === "pending";
   const idLocked = locked || p.status === "verified";
   const on = (e) => setF({ ...f, [e.target.name]: e.target.value });
@@ -32,7 +54,7 @@ export default function ProviderProfile() {
   const save = async (e) => {
     e.preventDefault(); setErrs({}); setMsg("");
     const fd = new FormData();
-    Object.entries(f).forEach(([k, v]) => { if (v !== "" && v !== null && !(idLocked && k === "id_number")) fd.append(k, v); });
+    Object.entries(f).forEach(([k, v]) => { if (!(idLocked && k === "id_number")) fd.append(k, v ?? ""); });
     if (file) fd.append("id_document", file);
     try { load(await api("/providers/me/", { method: "PATCH", body: fd })); setFile(null); setMsg("Profile saved."); }
     catch (e) { failed(e); }

@@ -41,6 +41,18 @@ class ProviderTests(APITestCase):
         self.client.force_authenticate(self.prov)
         self.assertEqual(self.client.post("/api/providers/me/submit/").status_code, 400)
 
+    def test_profile_fields_can_be_cleared(self):
+        self.assertEqual(self.fill().status_code, 200)
+        response = self.client.patch("/api/providers/me/", {
+            "category": "", "county": "", "bio": "", "starting_price": "", "id_number": "",
+        }, format="multipart")
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data["category"])
+        self.assertEqual(response.data["county"], "")
+        self.assertEqual(response.data["bio"], "")
+        self.assertIsNone(response.data["starting_price"])
+        self.assertEqual(response.data["id_number"], "")
+
     def test_full_verification_flow(self):
         self.assertEqual(self.fill().status_code, 200)
         self.assertEqual(self.client.get("/api/providers/").data["count"], 0)
