@@ -28,7 +28,7 @@ export default function Login() {
         <form onSubmit={submit} noValidate>
           <Field label="Email" type="email" name="email" value={f.email} onChange={on} required />
           <Field label="Password" type="password" name="password" value={f.password} onChange={on} required />
-          <button className="btn btn-teal w-100" disabled={busy}>{busy ? "Signing in…" : "Login"}</button>
+          <button className="btn btn-blue w-100" disabled={busy}>{busy ? "Signing in…" : "Login"}</button>
         </form>
         <p className="mt-3 mb-0 text-center">No account? <Link to="/register">Sign up</Link></p>
       </div>

@@ -23,7 +23,7 @@ function CustomerDashboard({ user }) {
             </p>
           </div>
           <div className="col-lg-4 text-lg-end">
-            <Link to="/providers" className="btn btn-teal btn-lg">Find a fundi <span aria-hidden="true">→</span></Link>
+            <Link to="/providers" className="btn btn-blue btn-lg">Find a fundi <span aria-hidden="true">→</span></Link>
           </div>
         </div>
       </section>
@@ -132,7 +132,7 @@ function ProviderDashboard({ user }) {
                 <p className="dashboard-eyebrow mb-2">YOUR VERIFICATION</p>
                 <h2 className="h4 mb-2">{statusMessage.title}</h2>
                 <p className="mb-3">{statusMessage.description}</p>
-                <Link to="/provider/profile" className="btn btn-teal">{statusMessage.action}</Link>
+                <Link to="/provider/profile" className="btn btn-blue">{statusMessage.action}</Link>
               </div>
               <StatusBadge status={profile.status} />
             </div>
@@ -168,6 +168,7 @@ function ProviderDashboard({ user }) {
                 <p className="text-muted mb-0">
                   Fundiva administrators review the information and ID document you submit. Your account is not verified automatically when you sign in.
                 </p>
+                <Link to="/provider/portfolio" className="btn btn-outline-secondary mt-3">Manage my portfolio</Link>
               </section>
             </div>
           </div>
@@ -193,7 +194,7 @@ export default function Dashboard() {
           <h2 className="h5">Provider verification queue</h2>
           <p className="text-muted mb-0">Review identity documents and approve or reject pending profiles.</p>
         </div>
-        <Link to="/admin/verification" className="btn btn-teal">Review providers <span aria-hidden="true">→</span></Link>
+        <Link to="/admin/verification" className="btn btn-blue">Review providers <span aria-hidden="true">→</span></Link>
       </section>
     </main>
   );

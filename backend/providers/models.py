@@ -49,3 +49,26 @@ class ProviderProfile(models.Model):
 
     def __str__(self):
         return f"{self.user.email} ({self.status})"
+
+
+class ProviderPortfolioItem(models.Model):
+    provider = models.ForeignKey(ProviderProfile, on_delete=models.CASCADE, related_name="portfolio_items")
+    image = models.ImageField(
+        upload_to="provider_portfolio/",
+        validators=[FileExtensionValidator(["jpg", "jpeg", "png", "webp"]), max_5mb],
+    )
+    caption = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"Portfolio item for {self.provider.user.email}"
+
+    def delete(self, *args, **kwargs):
+        image = self.image
+        result = super().delete(*args, **kwargs)
+        if image:
+            image.delete(save=False)
+        return result

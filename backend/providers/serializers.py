@@ -2,7 +2,7 @@ import re
 
 from rest_framework import serializers
 
-from .models import Category, ProviderProfile
+from .models import Category, ProviderPortfolioItem, ProviderProfile
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -55,3 +55,17 @@ class AdminProviderSerializer(serializers.ModelSerializer):
         model = ProviderProfile
         fields = ("id", "name", "email", "phone", "category", "county", "bio", "years_experience",
                   "id_number", "id_document", "status", "rejection_reason", "updated_at")
+
+
+class ProviderPortfolioItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProviderPortfolioItem
+        fields = ("id", "image", "caption", "created_at")
+        read_only_fields = ("id", "created_at")
+
+    def update(self, instance, validated_data):
+        previous_image = instance.image
+        item = super().update(instance, validated_data)
+        if previous_image and previous_image.name != item.image.name:
+            previous_image.delete(save=False)
+        return item

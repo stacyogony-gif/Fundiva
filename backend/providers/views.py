@@ -9,9 +9,9 @@ from rest_framework.views import APIView
 from accounts.permissions import IsAdminRole, IsProvider
 
 from .counties import COUNTIES
-from .models import Category, ProviderProfile
+from .models import Category, ProviderPortfolioItem, ProviderProfile
 from .serializers import (AdminProviderSerializer, CategorySerializer, OwnProfileSerializer,
-                          PublicProviderSerializer)
+                          ProviderPortfolioItemSerializer, PublicProviderSerializer)
 
 S = ProviderProfile.Status
 
@@ -54,6 +54,17 @@ class ProviderDetail(generics.RetrieveAPIView):
     queryset = ProviderProfile.objects.filter(status=S.VERIFIED).select_related("user", "category")
 
 
+class PublicPortfolioList(generics.ListAPIView):
+    serializer_class = ProviderPortfolioItemSerializer
+    permission_classes = [AllowAny]
+    pagination_class = None
+
+    def get_queryset(self):
+        return ProviderPortfolioItem.objects.filter(
+            provider_id=self.kwargs["pk"], provider__status=S.VERIFIED
+        )
+
+
 def my_profile(user):
     return ProviderProfile.objects.get_or_create(user=user)[0]
 
@@ -66,6 +77,29 @@ class MyProfile(generics.RetrieveUpdateAPIView):
 
     def get_object(self):
         return my_profile(self.request.user)
+
+
+class MyPortfolioList(generics.ListCreateAPIView):
+    serializer_class = ProviderPortfolioItemSerializer
+    permission_classes = [IsProvider]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    pagination_class = None
+
+    def get_queryset(self):
+        return ProviderPortfolioItem.objects.filter(provider__user=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(provider=my_profile(self.request.user))
+
+
+class MyPortfolioDetail(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = ProviderPortfolioItemSerializer
+    permission_classes = [IsProvider]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    http_method_names = ["get", "put", "patch", "delete", "head", "options"]
+
+    def get_queryset(self):
+        return ProviderPortfolioItem.objects.filter(provider__user=self.request.user)
 
 
 class SubmitVerification(APIView):

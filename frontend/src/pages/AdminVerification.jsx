@@ -23,7 +23,7 @@ export default function AdminVerification() {
       <h3>Provider verification</h3>
       <div className="btn-group mb-3">
         {["pending", "verified", "rejected"].map((s) => (
-          <button key={s} className={`btn btn-sm ${status === s ? "btn-teal" : "btn-outline-secondary"}`} onClick={() => setStatus(s)}>{s}</button>
+          <button key={s} className={`btn btn-sm ${status === s ? "btn-blue" : "btn-outline-secondary"}`} onClick={() => setStatus(s)}>{s}</button>
         ))}
       </div>
       {err && <div className="alert alert-danger py-2">{err}</div>}
@@ -43,7 +43,7 @@ export default function AdminVerification() {
             </div>
           ) : (
             <div className="d-flex gap-2">
-              <button className="btn btn-sm btn-teal" onClick={() => review(p.id, "verify")}>Verify</button>
+              <button className="btn btn-sm btn-blue" onClick={() => review(p.id, "verify")}>Verify</button>
               <button className="btn btn-sm btn-outline-danger" onClick={() => setRejecting(p.id)}>Reject</button>
             </div>
           ))}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, fieldErrors } from "../api";
 import Field from "../components/Field";
 import StatusBadge from "../components/StatusBadge";
@@ -45,7 +46,11 @@ export default function ProviderProfile() {
   return (
     <div className="container py-4" style={{ maxWidth: 680 }}>
       <div className="d-flex justify-content-between align-items-center mb-3">
-        <h3 className="mb-0">My provider profile</h3><StatusBadge status={p.status} />
+        <h3 className="mb-0">My provider profile</h3>
+        <div className="d-flex align-items-center gap-2">
+          <Link to="/provider/portfolio" className="btn btn-sm btn-outline-secondary">My portfolio</Link>
+          <StatusBadge status={p.status} />
+        </div>
       </div>
       {p.status === "rejected" && <div className="alert alert-danger">Rejected: {p.rejection_reason}. Fix the issue and resubmit.</div>}
       {p.status === "pending" && <div className="alert alert-warning">Under review. Editing is paused until we respond.</div>}
@@ -92,7 +97,7 @@ export default function ProviderProfile() {
           {p.id_document && !file && <small className="text-muted">A document is on file.</small>}
         </div>
         <div className="d-flex gap-2">
-          <button className="btn btn-teal" disabled={locked}>Save</button>
+          <button className="btn btn-blue" disabled={locked}>Save</button>
           {(p.status === "unverified" || p.status === "rejected") && (
             <button type="button" className="btn btn-outline-dark" onClick={submit}>Submit for verification</button>
           )}

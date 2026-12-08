@@ -8,7 +8,10 @@ urlpatterns = [
     path("categories/", views.CategoryList.as_view()),
     path("counties/", views.CountyList.as_view()),
     path("me/", views.MyProfile.as_view()),
+    path("me/portfolio/", views.MyPortfolioList.as_view()),
+    path("me/portfolio/<int:pk>/", views.MyPortfolioDetail.as_view()),
     path("me/submit/", views.SubmitVerification.as_view()),
+    path("<int:pk>/portfolio/", views.PublicPortfolioList.as_view()),
     path("admin/", views.AdminProviderList.as_view()),
     path("admin/<int:pk>/review/", views.AdminReview.as_view()),
 ]

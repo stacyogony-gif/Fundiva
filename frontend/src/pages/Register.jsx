@@ -29,7 +29,7 @@ export default function Register() {
           <div className="btn-group w-100 mb-3">
             {[["customer", "I need a service"], ["provider", "I offer services"]].map(([v, l]) => (
               <button type="button" key={v} onClick={() => setF({ ...f, role: v })}
-                className={`btn ${f.role === v ? "btn-teal" : "btn-outline-secondary"}`}>{l}</button>
+                className={`btn ${f.role === v ? "btn-blue" : "btn-outline-secondary"}`}>{l}</button>
             ))}
           </div>
           <div className="row">
@@ -39,7 +39,7 @@ export default function Register() {
           <Field label="Email" type="email" name="email" value={f.email} onChange={on} error={errs.email} />
           <Field label="Phone" name="phone" placeholder="0712345678" value={f.phone} onChange={on} error={errs.phone} />
           <Field label="Password" type="password" name="password" value={f.password} onChange={on} error={errs.password || errs.non_field_errors} />
-          <button className="btn btn-teal w-100" disabled={busy}>{busy ? "Creating…" : "Sign up"}</button>
+          <button className="btn btn-blue w-100" disabled={busy}>{busy ? "Creating…" : "Sign up"}</button>
         </form>
         <p className="mt-3 mb-0 text-center">Have an account? <Link to="/login">Login</Link></p>
       </div>

@@ -12,12 +12,12 @@ export default function Navbar() {
           <>
             <span className="text-white-50 d-none d-sm-inline">{user.first_name}</span>
             <Link to="/dashboard" className="btn btn-sm btn-outline-light">Dashboard</Link>
-            <button className="btn btn-sm btn-teal" onClick={logout}>Logout</button>
+            <button className="btn btn-sm btn-blue" onClick={logout}>Logout</button>
           </>
         ) : (
           <>
             <Link to="/login" className="btn btn-sm btn-outline-light">Login</Link>
-            <Link to="/register" className="btn btn-sm btn-teal">Sign up</Link>
+            <Link to="/register" className="btn btn-sm btn-blue">Sign up</Link>
           </>
         )}
       </div>

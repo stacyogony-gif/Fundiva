@@ -12,12 +12,12 @@ export default function Home() {
     <>
       <section className="hero py-5">
         <div className="container py-4 text-center">
-          <h1 className="display-5 fw-bold">Find trusted local <span style={{ color: "var(--teal)" }}>fundis</span></h1>
+          <h1 className="display-5 fw-bold">Find trusted local <span style={{ color: "var(--blue)" }}>fundis</span></h1>
           <p className="lead opacity-75">Verified service providers across Kenya, one booking away.</p>
           <form className="d-flex gap-2 mx-auto" style={{ maxWidth: 520 }}
             onSubmit={(e) => { e.preventDefault(); nav(`/providers?q=${encodeURIComponent(q)}`); }}>
             <input className="form-control form-control-lg" placeholder="Plumber, electrician, cleaner…" value={q} onChange={(e) => setQ(e.target.value)} />
-            <button className="btn btn-teal btn-lg">Search</button>
+            <button className="btn btn-blue btn-lg">Search</button>
           </form>
         </div>
       </section>
