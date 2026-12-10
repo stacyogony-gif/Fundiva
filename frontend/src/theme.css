@@ -27,6 +27,8 @@ body { background: var(--grey); color: var(--navy); }
 .dashboard-hero h2 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 700; }
 .dashboard-pill { background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .2); border-radius: 2rem; display: inline-block; font-size: .8rem; padding: .4rem .75rem; }
 .dashboard-panel { background: #fff; border: 1px solid rgba(11, 31, 58, .06); border-radius: 1rem; box-shadow: 0 8px 30px rgba(11, 31, 58, .06); padding: 1.5rem; }
+.dashboard-stat { background: #fff; border: 1px solid rgba(11, 31, 58, .06); border-radius: 1rem; box-shadow: 0 8px 30px rgba(11, 31, 58, .06); padding: 1.25rem 1.5rem; }
+.dashboard-stat-value { color: var(--navy); font-size: 1.75rem; font-weight: 700; }
 .dashboard-icon { align-items: center; background: rgba(37, 99, 235, .12); border-radius: .75rem; color: var(--blue-dark); display: flex; font-size: 1.3rem; font-weight: 700; height: 2.75rem; justify-content: center; margin-bottom: 1rem; width: 2.75rem; }
 .dashboard-icon-trust { background: rgba(37, 99, 235, .12); }
 .dashboard-text-link { color: var(--blue-dark); font-weight: 700; text-decoration: none; }

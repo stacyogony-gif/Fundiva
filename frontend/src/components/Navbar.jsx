@@ -7,6 +7,9 @@ export default function Navbar() {
     <nav className="navbar navbar-expand navbar-fundiva px-3">
       <Link to="/" className="navbar-brand brand">Fundi<span>va</span></Link>
       <Link to="/providers" className="nav-link text-white-50 ms-3">Find a Fundi</Link>
+      {user?.role === "provider" && (
+        <Link to="/provider/portfolio" className="nav-link text-white-50 ms-2">My portfolio</Link>
+      )}
       <div className="ms-auto d-flex gap-2 align-items-center">
         {user ? (
           <>

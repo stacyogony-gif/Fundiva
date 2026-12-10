@@ -37,6 +37,7 @@ export default function ProviderProfile() {
 
   if (loadError) return (
     <div className="container py-4" style={{ maxWidth: 680 }}>
+      <Link to="/dashboard" className="btn btn-sm btn-outline-secondary mb-3">← Back to dashboard</Link>
       <div className="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span>We couldn’t load your provider profile. Please try again.</span>
         <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setRetry((value) => value + 1)}>
@@ -45,7 +46,12 @@ export default function ProviderProfile() {
       </div>
     </div>
   );
-  if (!p) return <div className="container py-4 text-muted" role="status">Loading your provider profile…</div>;
+  if (!p) return (
+    <div className="container py-4" style={{ maxWidth: 680 }}>
+      <Link to="/dashboard" className="btn btn-sm btn-outline-secondary mb-3">← Back to dashboard</Link>
+      <p className="text-muted mb-0" role="status">Loading your provider profile…</p>
+    </div>
+  );
   const locked = p.status === "pending";
   const idLocked = locked || p.status === "verified";
   const on = (e) => setF({ ...f, [e.target.name]: e.target.value });
@@ -68,7 +74,10 @@ export default function ProviderProfile() {
   return (
     <div className="container py-4" style={{ maxWidth: 680 }}>
       <div className="d-flex justify-content-between align-items-center mb-3">
-        <h3 className="mb-0">My provider profile</h3>
+        <div>
+          <Link to="/dashboard" className="btn btn-sm btn-outline-secondary mb-2">← Back to dashboard</Link>
+          <h3 className="mb-0">My provider profile</h3>
+        </div>
         <div className="d-flex align-items-center gap-2">
           <Link to="/provider/portfolio" className="btn btn-sm btn-outline-secondary">My portfolio</Link>
           <StatusBadge status={p.status} />

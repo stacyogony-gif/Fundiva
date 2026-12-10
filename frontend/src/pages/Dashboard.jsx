@@ -57,6 +57,9 @@ function ProviderDashboard({ user }) {
   const [profile, setProfile] = useState(null);
   const [profileState, setProfileState] = useState("loading");
   const [retry, setRetry] = useState(0);
+  const [portfolioItems, setPortfolioItems] = useState([]);
+  const [portfolioState, setPortfolioState] = useState("loading");
+  const [portfolioRetry, setPortfolioRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -74,6 +77,22 @@ function ProviderDashboard({ user }) {
     return () => { active = false; };
   }, [retry]);
 
+  useEffect(() => {
+      let active = true;
+      setPortfolioState("loading");
+      api("/providers/me/portfolio/")
+        .then((items) => {
+          if (active) {
+            setPortfolioItems(items);
+            setPortfolioState("ready");
+          }
+        })
+        .catch(() => {
+          if (active) setPortfolioState("error");
+        });
+      return () => { active = false; };
+  }, [portfolioRetry]);
+
   const firstName = user.first_name?.trim() || "there";
   const checklist = profile && [
     ["Service category", Boolean(profile.category)],
@@ -82,6 +101,8 @@ function ProviderDashboard({ user }) {
     ["National ID number", Boolean(profile.id_number)],
     ["ID document", Boolean(profile.id_document)],
   ];
+  const completedItems = checklist?.filter(([, complete]) => complete).length || 0;
+  const profileCompletion = checklist ? Math.round((completedItems / checklist.length) * 100) : 0;
 
   const messages = {
     unverified: {
@@ -136,6 +157,78 @@ function ProviderDashboard({ user }) {
               </div>
               <StatusBadge status={profile.status} />
             </div>
+          </section>
+
+          <section className="mb-4" aria-labelledby="provider-stats-heading">
+            <h2 id="provider-stats-heading" className="h5 mb-3">Your stats</h2>
+            <div className="row g-3">
+              <div className="col-md-4">
+                <article className="dashboard-stat h-100">
+                  <p className="text-muted small mb-1">Profile completeness</p>
+                  <p className="dashboard-stat-value mb-0">{profileCompletion}%</p>
+                  <p className="text-muted small mb-0">{completedItems} of {checklist.length} profile details added</p>
+                </article>
+              </div>
+              <div className="col-md-4">
+                <article className="dashboard-stat h-100">
+                  <p className="text-muted small mb-1">Portfolio photos</p>
+                  <p className="dashboard-stat-value mb-0">
+                    {portfolioState === "loading" ? "…" : portfolioState === "error" ? "—" : portfolioItems.length}
+                  </p>
+                  {portfolioState === "error" ? (
+                    <button type="button" className="btn btn-link btn-sm p-0" onClick={() => setPortfolioRetry((value) => value + 1)}>
+                      Couldn’t load. Try again
+                    </button>
+                  ) : (
+                    <Link to="/provider/portfolio" className="small">Manage portfolio</Link>
+                  )}
+                </article>
+              </div>
+              <div className="col-md-4">
+                <article className="dashboard-stat h-100">
+                  <p className="text-muted small mb-1">Years of experience</p>
+                  <p className="dashboard-stat-value mb-0">{profile.years_experience}</p>
+                  <p className="text-muted small mb-0">Listed on your profile</p>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <section className="dashboard-panel mb-4" aria-labelledby="provider-work-heading">
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+              <div>
+                <h2 id="provider-work-heading" className="h5 mb-1">Your recent work</h2>
+                <p className="text-muted small mb-0">Show customers examples of the work you’ve posted.</p>
+              </div>
+              <Link to="/provider/portfolio" className="btn btn-sm btn-outline-secondary">
+                {portfolioItems.length ? "Manage portfolio" : "Add work photos"}
+              </Link>
+            </div>
+            {portfolioState === "loading" ? (
+              <p className="text-muted mb-0" role="status">Loading your work…</p>
+            ) : portfolioState === "error" ? (
+              <div className="d-flex flex-wrap align-items-center gap-2">
+                <p className="text-muted mb-0">We couldn’t load your portfolio photos.</p>
+                <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setPortfolioRetry((value) => value + 1)}>
+                  Try again
+                </button>
+              </div>
+            ) : portfolioItems.length === 0 ? (
+              <p className="text-muted mb-0">You haven’t posted any work photos yet. Add a few examples to help customers see what you do.</p>
+            ) : (
+              <div className="row g-3">
+                {portfolioItems.slice(0, 3).map((item) => (
+                  <div className="col-sm-6 col-lg-4" key={item.id}>
+                    <article className="card card-auth h-100 overflow-hidden">
+                      <img src={item.image} alt={item.caption || "Provider work sample"} className="portfolio-image" loading="lazy" />
+                      <div className="card-body py-2">
+                        <p className="small mb-0">{item.caption || <span className="text-muted">Work photo</span>}</p>
+                      </div>
+                    </article>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <div className="row g-3">
