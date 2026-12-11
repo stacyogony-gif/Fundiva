@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../AuthContext";
 import { fieldErrors } from "../api";
 import Field from "../components/Field";
@@ -7,6 +7,7 @@ import Field from "../components/Field";
 export default function Register() {
   const { register, login } = useAuth();
   const nav = useNavigate();
+  const location = useLocation();
   const [f, setF] = useState({ first_name: "", last_name: "", email: "", phone: "", password: "", role: "customer" });
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
@@ -15,7 +16,7 @@ export default function Register() {
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setErrs({});
-    try { await register(f); await login(f.email, f.password); nav("/dashboard"); }
+    try { await register(f); await login(f.email, f.password); nav(location.state?.from || "/dashboard", { replace: true }); }
     catch (e) { setErrs(fieldErrors(e)); }
     finally { setBusy(false); }
   };
@@ -41,7 +42,7 @@ export default function Register() {
           <Field label="Password" type="password" name="password" value={f.password} onChange={on} error={errs.password || errs.non_field_errors} />
           <button className="btn btn-blue w-100" disabled={busy}>{busy ? "Creating…" : "Sign up"}</button>
         </form>
-        <p className="mt-3 mb-0 text-center">Have an account? <Link to="/login">Login</Link></p>
+        <p className="mt-3 mb-0 text-center">Have an account? <Link to="/login" state={location.state}>Login</Link></p>
       </div>
     </div>
   );

@@ -30,4 +30,16 @@ Guard views with `permissions.IsCustomer / IsProvider / IsAdminRole`.
 - GET `admin/?status=pending`, POST `admin/<id>/review/` – admin only (`action`: verify | reject + `reason`)
 
 Verification flow: unverified -> pending -> verified | rejected (resubmit allowed).
+Providers can choose the `Other` category and enter a custom service name; it appears on public listings and is searchable.
 Note: uploaded IDs are served from `/media/` in DEBUG only; use protected storage in production.
+
+## Booking requests and notifications
+- Customers can request a booking with a preferred date/time from a verified provider's page.
+- Providers can accept or decline requests from their dashboard; customers see the updated status there.
+- In-app notifications appear in the navbar for new requests and provider responses.
+- Booking emails use Django's configured email backend. In development, messages are printed to the backend console.
+
+For SMTP delivery, set `DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`,
+`DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_HOST_USER`,
+`DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS`, and `DJANGO_DEFAULT_FROM_EMAIL`
+in the backend environment. Keep credentials out of source control. Email failures are logged and do not prevent booking requests or responses from being saved.

@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../AuthContext";
 import Field from "../components/Field";
 
 export default function Login() {
   const { login } = useAuth();
   const nav = useNavigate();
+  const location = useLocation();
   const [f, setF] = useState({ email: "", password: "" });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -14,7 +15,7 @@ export default function Login() {
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setErr("");
-    try { await login(f.email, f.password); nav("/dashboard"); }
+    try { await login(f.email, f.password); nav(location.state?.from || "/dashboard", { replace: true }); }
     catch { setErr("Invalid email or password."); }
     finally { setBusy(false); }
   };
@@ -30,7 +31,7 @@ export default function Login() {
           <Field label="Password" type="password" name="password" value={f.password} onChange={on} required />
           <button className="btn btn-blue w-100" disabled={busy}>{busy ? "Signing in…" : "Login"}</button>
         </form>
-        <p className="mt-3 mb-0 text-center">No account? <Link to="/register">Sign up</Link></p>
+        <p className="mt-3 mb-0 text-center">No account? <Link to="/register" state={location.state}>Sign up</Link></p>
       </div>
     </div>
   );

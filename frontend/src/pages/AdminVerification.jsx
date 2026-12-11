@@ -30,7 +30,7 @@ export default function AdminVerification() {
       {!items ? <p className="text-muted">Loading…</p> : items.length === 0 ? <p className="text-muted">Nothing here.</p> : items.map((p) => (
         <div className="card card-auth p-3 mb-3" key={p.id}>
           <div className="d-flex justify-content-between">
-            <div><b>{p.name}</b> <span className="text-muted">· {p.category} · {p.county}</span></div><StatusBadge status={p.status} />
+            <div><b>{p.name}</b> <span className="text-muted">· {p.other_service || p.category} · {p.county}</span></div><StatusBadge status={p.status} />
           </div>
           <div className="small text-muted">{p.email} · {p.phone}</div>
           <p className="my-2">{p.bio}</p>

@@ -5,7 +5,7 @@ from providers.models import Category
 
 DATA = [("Plumbing", "🚰"), ("Electrical", "💡"), ("Cleaning", "🧹"), ("Carpentry", "🪚"), ("Painting", "🎨"),
         ("Mechanic", "🔧"), ("Beauty & Salon", "💇"), ("Moving & Delivery", "🚚"), ("Gardening", "🌿"),
-        ("Appliance Repair", "🔌")]
+        ("Appliance Repair", "🔌"), ("Other", "✨")]
 
 
 class Command(BaseCommand):

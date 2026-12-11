@@ -18,7 +18,7 @@ export default function ProviderProfile() {
   const load = (profile) => {
     setP(profile);
     setF({ category: profile.category ?? "", county: profile.county, bio: profile.bio, years_experience: profile.years_experience,
-           starting_price: profile.starting_price ?? "", id_number: profile.id_number });
+           other_service: profile.other_service ?? "", starting_price: profile.starting_price ?? "", id_number: profile.id_number });
   };
   useEffect(() => {
     let active = true;
@@ -54,6 +54,8 @@ export default function ProviderProfile() {
   );
   const locked = p.status === "pending";
   const idLocked = locked || p.status === "verified";
+  const selectedCategory = cats.find((category) => String(category.id) === String(f.category));
+  const isOtherService = selectedCategory?.slug === "other";
   const on = (e) => setF({ ...f, [e.target.name]: e.target.value });
   const failed = (e) => { const x = fieldErrors(e); setErrs(x); setMsg(""); };
 
@@ -108,6 +110,23 @@ export default function ProviderProfile() {
             <div className="invalid-feedback">{errs.county}</div>
           </div>
         </div>
+        {isOtherService && (
+          <div className="mb-3">
+            <label htmlFor="other-service" className="form-label fw-semibold">What service do you provide?</label>
+            <input
+              id="other-service"
+              name="other_service"
+              type="text"
+              maxLength={80}
+              className={`form-control ${errs.other_service ? "is-invalid" : ""}`}
+              value={f.other_service}
+              onChange={on}
+              required
+              disabled={locked}
+            />
+            <div className="invalid-feedback">{errs.other_service}</div>
+          </div>
+        )}
         <div className="mb-3">
           <label className="form-label fw-semibold">About your services</label>
           <textarea name="bio" rows={4} maxLength={1000} className={`form-control ${errs.bio ? "is-invalid" : ""}`} value={f.bio} onChange={on} disabled={locked} />
@@ -133,7 +152,8 @@ export default function ProviderProfile() {
             <button type="button" className="btn btn-outline-dark" onClick={submit}>Submit for verification</button>
           )}
         </div>
-        {["category", "county", "bio", "id_number", "id_document"].some((k) => errs[k] === "Required before submitting.") &&
+        {["category", "other_service", "county", "bio", "id_number", "id_document"].some((k) =>
+          errs[k] === "Required before submitting." || errs[k] === "Enter the service you provide.") &&
           <small className="text-danger mt-2">Save a complete profile and ID details first.</small>}
       </form>
     </div>

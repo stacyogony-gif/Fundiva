@@ -4,8 +4,33 @@ import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import StatusBadge from "../components/StatusBadge";
 
+const BOOKING_STATUS_CLASS = {
+  requested: "text-bg-warning",
+  accepted: "text-bg-success",
+  declined: "text-bg-secondary",
+};
+
 function CustomerDashboard({ user }) {
+  const [bookings, setBookings] = useState([]);
+  const [bookingsState, setBookingsState] = useState("loading");
+  const [bookingsRetry, setBookingsRetry] = useState(0);
   const firstName = user.first_name?.trim() || "there";
+
+  useEffect(() => {
+    let active = true;
+    setBookingsState("loading");
+    api("/providers/my-bookings/")
+      .then((items) => {
+        if (active) {
+          setBookings(items);
+          setBookingsState("ready");
+        }
+      })
+      .catch(() => {
+        if (active) setBookingsState("error");
+      });
+    return () => { active = false; };
+  }, [bookingsRetry]);
 
   return (
     <main className="container py-4 py-lg-5 dashboard">
@@ -26,6 +51,47 @@ function CustomerDashboard({ user }) {
             <Link to="/providers" className="btn btn-blue btn-lg">Find a fundi <span aria-hidden="true">→</span></Link>
           </div>
         </div>
+      </section>
+
+      <section className="dashboard-panel mb-4" aria-labelledby="customer-bookings-heading">
+        <div className="d-flex justify-content-between align-items-center gap-2 mb-3">
+          <div>
+            <h2 id="customer-bookings-heading" className="h5 mb-1">My booking requests</h2>
+            <p className="text-muted small mb-0">Check provider responses to your requests.</p>
+          </div>
+          <Link to="/providers" className="btn btn-sm btn-outline-secondary">Find a fundi</Link>
+        </div>
+        {bookingsState === "loading" ? (
+          <p className="text-muted mb-0" role="status">Loading your booking requests…</p>
+        ) : bookingsState === "error" ? (
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            <p className="text-muted mb-0">We couldn’t load your booking requests.</p>
+            <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setBookingsRetry((value) => value + 1)}>
+              Try again
+            </button>
+          </div>
+        ) : bookings.length === 0 ? (
+          <p className="text-muted mb-0">You haven’t requested a booking yet.</p>
+        ) : (
+          <div className="d-grid gap-2">
+            {bookings.map((booking) => (
+              <article className="border rounded-3 p-3" key={booking.id}>
+                <div className="d-flex flex-wrap justify-content-between gap-2">
+                  <div>
+                    <h3 className="h6 mb-1">{booking.provider_name}</h3>
+                    <p className="small text-muted mb-1">
+                      Preferred: {new Date(booking.preferred_datetime).toLocaleString()}
+                    </p>
+                    {booking.message && <p className="small mb-0">{booking.message}</p>}
+                  </div>
+                  <span className={`badge align-self-start ${BOOKING_STATUS_CLASS[booking.status]}`}>
+                    {booking.status}
+                  </span>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       <div className="row g-3">
@@ -60,6 +126,11 @@ function ProviderDashboard({ user }) {
   const [portfolioItems, setPortfolioItems] = useState([]);
   const [portfolioState, setPortfolioState] = useState("loading");
   const [portfolioRetry, setPortfolioRetry] = useState(0);
+  const [bookings, setBookings] = useState([]);
+  const [bookingsState, setBookingsState] = useState("loading");
+  const [bookingsRetry, setBookingsRetry] = useState(0);
+  const [bookingBusyId, setBookingBusyId] = useState(null);
+  const [bookingActionError, setBookingActionError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -93,9 +164,45 @@ function ProviderDashboard({ user }) {
       return () => { active = false; };
   }, [portfolioRetry]);
 
+  useEffect(() => {
+    let active = true;
+    setBookingsState("loading");
+    api("/providers/me/bookings/")
+      .then((items) => {
+        if (active) {
+          setBookings(items);
+          setBookingsState("ready");
+        }
+      })
+      .catch(() => {
+        if (active) setBookingsState("error");
+      });
+    return () => { active = false; };
+  }, [bookingsRetry]);
+
+  const respondToBooking = async (booking, action) => {
+    setBookingActionError("");
+    setBookingBusyId(booking.id);
+    try {
+      const updated = await api(`/providers/me/bookings/${booking.id}/respond/`, {
+        method: "POST",
+        body: { action },
+      });
+      setBookings((current) => current.map((item) => item.id === updated.id ? updated : item));
+    } catch (error) {
+      const messages = Object.values(error || {}).flat();
+      setBookingActionError(messages[0] || "Couldn’t update the booking request. Please try again.");
+    } finally {
+      setBookingBusyId(null);
+    }
+  };
+
   const firstName = user.first_name?.trim() || "there";
   const checklist = profile && [
     ["Service category", Boolean(profile.category)],
+    ...(profile.category_name?.toLowerCase() === "other"
+      ? [["Service name", Boolean(profile.other_service?.trim())]]
+      : []),
     ["County", Boolean(profile.county)],
     ["Service description", Boolean(profile.bio)],
     ["National ID number", Boolean(profile.id_number)],
@@ -231,6 +338,68 @@ function ProviderDashboard({ user }) {
             )}
           </section>
 
+          <section className="dashboard-panel mb-4" aria-labelledby="provider-bookings-heading">
+            <div className="d-flex justify-content-between align-items-center gap-2 mb-3">
+              <div>
+                <h2 id="provider-bookings-heading" className="h5 mb-1">Booking requests</h2>
+                <p className="text-muted small mb-0">Review requests and respond to customers.</p>
+              </div>
+            </div>
+            {bookingActionError && <div className="alert alert-danger py-2" role="alert">{bookingActionError}</div>}
+            {bookingsState === "loading" ? (
+              <p className="text-muted mb-0" role="status">Loading booking requests…</p>
+            ) : bookingsState === "error" ? (
+              <div className="d-flex flex-wrap align-items-center gap-2">
+                <p className="text-muted mb-0">We couldn’t load booking requests.</p>
+                <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setBookingsRetry((value) => value + 1)}>
+                  Try again
+                </button>
+              </div>
+            ) : bookings.length === 0 ? (
+              <p className="text-muted mb-0">No booking requests yet. New customer requests will appear here.</p>
+            ) : (
+              <div className="d-grid gap-3">
+                {bookings.map((booking) => (
+                  <article className="border rounded-3 p-3" key={booking.id}>
+                    <div className="d-flex flex-wrap justify-content-between gap-2">
+                      <div>
+                        <h3 className="h6 mb-1">{booking.customer_name || "Customer"}</h3>
+                        <p className="small text-muted mb-1">
+                          Preferred: {new Date(booking.preferred_datetime).toLocaleString()}
+                        </p>
+                        {booking.customer_phone && <p className="small mb-1">Phone: {booking.customer_phone}</p>}
+                        {booking.message && <p className="small mb-0">{booking.message}</p>}
+                      </div>
+                      <span className={`badge align-self-start ${BOOKING_STATUS_CLASS[booking.status]}`}>
+                        {booking.status}
+                      </span>
+                    </div>
+                    {booking.status === "requested" && (
+                      <div className="d-flex gap-2 mt-3">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-blue"
+                          disabled={bookingBusyId !== null}
+                          onClick={() => respondToBooking(booking, "accept")}
+                        >
+                          {bookingBusyId === booking.id ? "Updating…" : "Accept"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger"
+                          disabled={bookingBusyId !== null}
+                          onClick={() => respondToBooking(booking, "decline")}
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
           <div className="row g-3">
             <div className="col-lg-7">
               <section className="dashboard-panel h-100">
@@ -239,7 +408,9 @@ function ProviderDashboard({ user }) {
                     <h3 className="h5 mb-1">Verification checklist</h3>
                     <p className="text-muted small mb-0">These details are reviewed before your listing goes public.</p>
                   </div>
-                  {profile.category_name && <span className="badge rounded-pill text-bg-light">{profile.category_name}</span>}
+                  {(profile.other_service || profile.category_name) && (
+                    <span className="badge rounded-pill text-bg-light">{profile.other_service || profile.category_name}</span>
+                  )}
                 </div>
                 <ul className="dashboard-checklist list-unstyled mb-0">
                   {checklist.map(([label, complete]) => (

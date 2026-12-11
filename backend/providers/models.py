@@ -33,6 +33,7 @@ class ProviderProfile(models.Model):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="provider_profile")
     category = models.ForeignKey(Category, null=True, blank=True, on_delete=models.SET_NULL, related_name="providers")
+    other_service = models.CharField(max_length=80, blank=True)
     county = models.CharField(max_length=30, choices=COUNTY_CHOICES, blank=True)
     bio = models.TextField(max_length=1000, blank=True)
     years_experience = models.PositiveSmallIntegerField(default=0)
@@ -72,3 +73,41 @@ class ProviderPortfolioItem(models.Model):
         if image:
             image.delete(save=False)
         return result
+
+
+class BookingRequest(models.Model):
+    class Status(models.TextChoices):
+        REQUESTED = "requested", "Requested"
+        ACCEPTED = "accepted", "Accepted"
+        DECLINED = "declined", "Declined"
+
+    provider = models.ForeignKey(ProviderProfile, on_delete=models.CASCADE, related_name="booking_requests")
+    customer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="service_bookings")
+    preferred_datetime = models.DateTimeField()
+    message = models.TextField(max_length=1000, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.REQUESTED)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"Booking request from {self.customer.email} to {self.provider.user.email}"
+
+
+class Notification(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
+    booking = models.ForeignKey(
+        BookingRequest, null=True, blank=True, on_delete=models.SET_NULL, related_name="notifications"
+    )
+    title = models.CharField(max_length=120)
+    message = models.CharField(max_length=500)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"Notification for {self.user.email}: {self.title}"

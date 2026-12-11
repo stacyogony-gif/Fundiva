@@ -2,16 +2,19 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsAdminRole, IsProvider
+from accounts.permissions import IsAdminRole, IsCustomer, IsProvider
 
 from .counties import COUNTIES
-from .models import Category, ProviderPortfolioItem, ProviderProfile
+from .models import BookingRequest, Category, Notification, ProviderPortfolioItem, ProviderProfile
 from .serializers import (AdminProviderSerializer, CategorySerializer, OwnProfileSerializer,
-                          ProviderPortfolioItemSerializer, PublicProviderSerializer)
+                          BookingRequestCreateSerializer, BookingRequestSerializer,
+                          BookingResponseSerializer, NotificationSerializer, ProviderPortfolioItemSerializer,
+                          PublicProviderSerializer)
+from .notifications import notify_booking_requested, notify_booking_updated
 
 S = ProviderProfile.Status
 
@@ -44,7 +47,8 @@ class ProviderList(generics.ListAPIView):
         if p.get("q"):
             q = p["q"]
             qs = qs.filter(Q(user__first_name__icontains=q) | Q(user__last_name__icontains=q)
-                           | Q(bio__icontains=q) | Q(category__name__icontains=q))
+                           | Q(bio__icontains=q) | Q(category__name__icontains=q)
+                           | Q(other_service__icontains=q))
         return qs
 
 
@@ -102,6 +106,84 @@ class MyPortfolioDetail(generics.RetrieveUpdateDestroyAPIView):
         return ProviderPortfolioItem.objects.filter(provider__user=self.request.user)
 
 
+class ProviderBookingCreate(generics.CreateAPIView):
+    serializer_class = BookingRequestCreateSerializer
+    permission_classes = [IsCustomer]
+
+    def perform_create(self, serializer):
+        provider = get_object_or_404(
+            ProviderProfile, pk=self.kwargs["pk"], status=S.VERIFIED
+        )
+        booking = serializer.save(provider=provider, customer=self.request.user)
+        notify_booking_requested(booking)
+
+
+class MyCustomerBookings(generics.ListAPIView):
+    serializer_class = BookingRequestSerializer
+    permission_classes = [IsCustomer]
+    pagination_class = None
+
+    def get_queryset(self):
+        return BookingRequest.objects.filter(customer=self.request.user).select_related(
+            "provider__user", "customer"
+        )
+
+
+class MyProviderBookings(generics.ListAPIView):
+    serializer_class = BookingRequestSerializer
+    permission_classes = [IsProvider]
+    pagination_class = None
+
+    def get_queryset(self):
+        return BookingRequest.objects.filter(provider__user=self.request.user).select_related(
+            "provider__user", "customer"
+        )
+
+
+class ProviderBookingResponse(APIView):
+    permission_classes = [IsProvider]
+
+    def post(self, request, pk):
+        booking = get_object_or_404(
+            BookingRequest.objects.select_related("provider__user", "customer"),
+            pk=pk,
+            provider__user=request.user,
+        )
+        if booking.status != BookingRequest.Status.REQUESTED:
+            return Response({"detail": "This booking request has already been handled."}, status=400)
+
+        serializer = BookingResponseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        booking.status = (
+            BookingRequest.Status.ACCEPTED
+            if serializer.validated_data["action"] == "accept"
+            else BookingRequest.Status.DECLINED
+        )
+        booking.save(update_fields=["status", "updated_at"])
+        notify_booking_updated(booking)
+        return Response(BookingRequestSerializer(booking).data)
+
+
+class MyNotifications(generics.ListAPIView):
+    serializer_class = NotificationSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = None
+
+    def get_queryset(self):
+        return Notification.objects.filter(user=self.request.user).select_related("booking")
+
+
+class ReadNotification(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        notification = get_object_or_404(Notification, pk=pk, user=request.user)
+        if not notification.is_read:
+            notification.is_read = True
+            notification.save(update_fields=["is_read"])
+        return Response(NotificationSerializer(notification).data)
+
+
 class SubmitVerification(APIView):
     permission_classes = [IsProvider]
 
@@ -110,6 +192,8 @@ class SubmitVerification(APIView):
         if p.status not in (S.UNVERIFIED, S.REJECTED):
             return Response({"detail": "Nothing to submit."}, status=400)
         missing = [f for f in ("category", "county", "bio", "id_number", "id_document") if not getattr(p, f)]
+        if p.category_id and p.category.slug == "other" and not p.other_service.strip():
+            missing.append("other_service")
         if missing:
             return Response({f: "Required before submitting." for f in missing}, status=400)
         p.status, p.rejection_reason = S.PENDING, ""

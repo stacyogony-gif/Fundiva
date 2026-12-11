@@ -1,13 +1,42 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api } from "../api";
+import { api, fieldErrors } from "../api";
+import { useAuth } from "../AuthContext";
 
 export default function ProviderDetail() {
   const { id } = useParams();
+  const { user } = useAuth();
   const [p, setP] = useState(null);
   const [missing, setMissing] = useState(false);
   const [portfolio, setPortfolio] = useState(null);
   const [portfolioError, setPortfolioError] = useState(false);
+  const [preferredDate, setPreferredDate] = useState("");
+  const [message, setMessage] = useState("");
+  const [bookingBusy, setBookingBusy] = useState(false);
+  const [bookingError, setBookingError] = useState("");
+  const [bookingSuccess, setBookingSuccess] = useState(false);
+
+  const submitBooking = async (event) => {
+    event.preventDefault();
+    setBookingError("");
+    setBookingSuccess(false);
+    setBookingBusy(true);
+    try {
+      await api(`/providers/${id}/bookings/`, {
+        method: "POST",
+        body: { preferred_datetime: new Date(preferredDate).toISOString(), message },
+      });
+      setPreferredDate("");
+      setMessage("");
+      setBookingSuccess(true);
+    } catch (error) {
+      const errors = fieldErrors(error);
+      setBookingError(errors.preferred_datetime || errors.message || errors.detail || "Couldn’t send your booking request. Please try again.");
+    } finally {
+      setBookingBusy(false);
+    }
+  };
+
   useEffect(() => { api(`/providers/${id}/`).then(setP).catch(() => setMissing(true)); }, [id]);
   useEffect(() => {
     let active = true;
@@ -29,7 +58,7 @@ export default function ProviderDetail() {
           <div className="avatar" style={{ width: 64, height: 64, fontSize: "1.6rem" }}>{p.name[0]}</div>
           <div>
             <h3 className="mb-0">{p.name} <span className="badge text-bg-success fs-6">Verified</span></h3>
-            <span className="text-muted">{p.category?.emoji} {p.category?.name} · {p.county}</span>
+            <span className="text-muted">{p.category?.emoji} {p.other_service || p.category?.name} · {p.county}</span>
           </div>
         </div>
         <p>{p.bio}</p>
@@ -37,7 +66,52 @@ export default function ProviderDetail() {
           <div><div className="text-muted small">Experience</div><b>{p.years_experience} years</b></div>
           {p.starting_price && <div><div className="text-muted small">Starting from</div><b>KSh {Number(p.starting_price).toLocaleString()}</b></div>}
         </div>
-        <button className="btn btn-blue" disabled>Book this fundi (coming soon)</button>
+        {bookingSuccess && (
+          <div className="alert alert-success py-2" role="status">
+            Booking request sent. You can follow its status from your <Link to="/dashboard">dashboard</Link>.
+          </div>
+        )}
+        {user?.role === "customer" ? (
+          <form onSubmit={submitBooking} className="border-top pt-3">
+            <h4 className="h5">Request a booking</h4>
+            <p className="small text-muted">This is a request, not a confirmed appointment. The provider will respond to it.</p>
+            {bookingError && <div className="alert alert-danger py-2" role="alert">{bookingError}</div>}
+            <div className="mb-3">
+              <label htmlFor="booking-date" className="form-label fw-semibold">Preferred date and time</label>
+              <input
+                id="booking-date"
+                type="datetime-local"
+                className="form-control"
+                min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
+                value={preferredDate}
+                onChange={(event) => setPreferredDate(event.target.value)}
+                required
+                disabled={bookingBusy}
+              />
+            </div>
+            <div className="mb-3">
+              <label htmlFor="booking-message" className="form-label fw-semibold">Describe the work (optional)</label>
+              <textarea
+                id="booking-message"
+                className="form-control"
+                rows={3}
+                maxLength={1000}
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                disabled={bookingBusy}
+              />
+            </div>
+            <button type="submit" className="btn btn-blue" disabled={bookingBusy}>
+              {bookingBusy ? "Sending request…" : "Send booking request"}
+            </button>
+          </form>
+        ) : !user ? (
+          <Link to="/login" state={{ from: `/providers/${id}` }} className="btn btn-blue">
+            Log in to request a booking
+          </Link>
+        ) : (
+          <p className="small text-muted mb-0">Sign in with a customer account to request a booking.</p>
+        )}
       </div>
       <section className="mt-4">
         <h4 className="mb-3">Work portfolio</h4>
