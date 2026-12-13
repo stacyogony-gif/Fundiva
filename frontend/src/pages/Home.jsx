@@ -27,7 +27,6 @@ export default function Home() {
           {cats.map((c) => (
             <div className="col-6 col-md-4 col-lg-3" key={c.id}>
               <Link to={`/providers?category=${c.slug}`} className="card cat-card card-auth h-100 text-center p-3">
-                <div style={{ fontSize: "2rem" }}>{c.emoji}</div>
                 <div className="fw-semibold">{c.name}</div>
               </Link>
             </div>

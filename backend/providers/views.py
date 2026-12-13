@@ -1,7 +1,11 @@
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -9,14 +13,63 @@ from rest_framework.views import APIView
 from accounts.permissions import IsAdminRole, IsCustomer, IsProvider
 
 from .counties import COUNTIES
-from .models import BookingRequest, Category, Notification, ProviderPortfolioItem, ProviderProfile
+from .models import (
+    BookingEvent,
+    BookingIssue,
+    BookingRequest,
+    Category,
+    Notification,
+    ProviderAvailability,
+    ProviderPortfolioItem,
+    ProviderProfile,
+    ProviderReport,
+    ProviderReview,
+)
 from .serializers import (AdminProviderSerializer, CategorySerializer, OwnProfileSerializer,
+                          BookingCancellationSerializer, BookingIssueCreateSerializer,
+                          BookingIssueReviewSerializer, BookingIssueSerializer,
+                          AdminProviderReportReviewSerializer, AdminProviderReportSerializer,
                           BookingRequestCreateSerializer, BookingRequestSerializer,
-                          BookingResponseSerializer, NotificationSerializer, ProviderPortfolioItemSerializer,
-                          PublicProviderSerializer)
-from .notifications import notify_booking_requested, notify_booking_updated
+                          BookingRescheduleResponseSerializer, BookingRescheduleSerializer,
+                          BookingResponseSerializer, NotificationSerializer, ProviderAvailabilitySerializer,
+                          ProviderPortfolioItemSerializer, ProviderReportCreateSerializer,
+                          ProviderReviewCreateSerializer, PublicProviderReviewSerializer,
+                          PublicProviderSerializer, PublicProviderWorkSerializer)
+from .notifications import (
+    notify_booking_reminder,
+    notify_booking_requested,
+    notify_booking_updated,
+    notify_booking_cancelled,
+    notify_booking_issue_reported,
+    notify_booking_issue_reviewed,
+    notify_booking_no_show,
+    notify_reschedule_decision,
+    notify_reschedule_proposed,
+)
 
 S = ProviderProfile.Status
+
+
+def record_booking_event(booking, event_type, actor=None, details=""):
+    return BookingEvent.objects.create(
+        booking=booking,
+        event_type=event_type,
+        actor=actor,
+        details=details,
+    )
+
+
+def validate_provider_availability(provider, preferred_datetime):
+    if not provider.availability_configured:
+        return
+    local_datetime = timezone.localtime(preferred_datetime)
+    if not ProviderAvailability.objects.filter(
+        provider=provider,
+        weekday=local_datetime.weekday(),
+        start_time__lte=local_datetime.time(),
+        end_time__gt=local_datetime.time(),
+    ).exists():
+        raise ValidationError({"preferred_datetime": "This provider is not available at the selected time."})
 
 
 class CategoryList(generics.ListAPIView):
@@ -58,6 +111,54 @@ class ProviderDetail(generics.RetrieveAPIView):
     queryset = ProviderProfile.objects.filter(status=S.VERIFIED).select_related("user", "category")
 
 
+class PublicProviderAvailability(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, pk):
+        provider = get_object_or_404(
+            ProviderProfile.objects.filter(status=S.VERIFIED),
+            pk=pk,
+        )
+        slots = ProviderAvailability.objects.filter(provider=provider)
+        return Response({
+            "configured": provider.availability_configured,
+            "slots": ProviderAvailabilitySerializer(slots, many=True).data,
+        })
+
+
+class MyProviderAvailability(APIView):
+    permission_classes = [IsProvider]
+
+    def get(self, request):
+        provider = my_profile(request.user)
+        slots = ProviderAvailability.objects.filter(provider=provider)
+        return Response({
+            "configured": provider.availability_configured,
+            "slots": ProviderAvailabilitySerializer(slots, many=True).data,
+        })
+
+    def put(self, request):
+        provider = my_profile(request.user)
+        serializer = ProviderAvailabilitySerializer(data=request.data, many=True)
+        serializer.is_valid(raise_exception=True)
+        weekdays = [item["weekday"] for item in serializer.validated_data]
+        if len(weekdays) != len(set(weekdays)):
+            raise ValidationError({"availability": "A provider can set one availability window per day."})
+        with transaction.atomic():
+            ProviderAvailability.objects.filter(provider=provider).delete()
+            ProviderAvailability.objects.bulk_create([
+                ProviderAvailability(provider=provider, **item)
+                for item in serializer.validated_data
+            ])
+            provider.availability_configured = True
+            provider.save(update_fields=["availability_configured", "updated_at"])
+        slots = ProviderAvailability.objects.filter(provider=provider)
+        return Response({
+            "configured": provider.availability_configured,
+            "slots": ProviderAvailabilitySerializer(slots, many=True).data,
+        })
+
+
 class PublicPortfolioList(generics.ListAPIView):
     serializer_class = ProviderPortfolioItemSerializer
     permission_classes = [AllowAny]
@@ -67,6 +168,16 @@ class PublicPortfolioList(generics.ListAPIView):
         return ProviderPortfolioItem.objects.filter(
             provider_id=self.kwargs["pk"], provider__status=S.VERIFIED
         )
+
+
+class PublicProviderWorkList(generics.ListAPIView):
+    serializer_class = PublicProviderWorkSerializer
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        return ProviderPortfolioItem.objects.filter(
+            provider__status=S.VERIFIED
+        ).select_related("provider__user", "provider__category")
 
 
 def my_profile(user):
@@ -114,7 +225,16 @@ class ProviderBookingCreate(generics.CreateAPIView):
         provider = get_object_or_404(
             ProviderProfile, pk=self.kwargs["pk"], status=S.VERIFIED
         )
+        active_booking = BookingRequest.objects.filter(
+            provider=provider,
+            customer=self.request.user,
+            status__in=(BookingRequest.Status.REQUESTED, BookingRequest.Status.ACCEPTED),
+        ).exists()
+        if active_booking:
+            raise ValidationError({"detail": "You already have an active booking with this provider."})
+        validate_provider_availability(provider, serializer.validated_data["preferred_datetime"])
         booking = serializer.save(provider=provider, customer=self.request.user)
+        record_booking_event(booking, BookingEvent.Type.CREATED, self.request.user)
         notify_booking_requested(booking)
 
 
@@ -125,8 +245,8 @@ class MyCustomerBookings(generics.ListAPIView):
 
     def get_queryset(self):
         return BookingRequest.objects.filter(customer=self.request.user).select_related(
-            "provider__user", "customer"
-        )
+            "provider__user", "customer", "review"
+        ).prefetch_related("history__actor", "issues__reporter")
 
 
 class MyProviderBookings(generics.ListAPIView):
@@ -135,33 +255,358 @@ class MyProviderBookings(generics.ListAPIView):
     pagination_class = None
 
     def get_queryset(self):
+        conflicts = BookingRequest.objects.filter(
+            provider_id=OuterRef("provider_id"),
+            status=BookingRequest.Status.ACCEPTED,
+            preferred_datetime=Coalesce(OuterRef("proposed_datetime"), OuterRef("preferred_datetime")),
+        ).exclude(pk=OuterRef("pk"))
         return BookingRequest.objects.filter(provider__user=self.request.user).select_related(
-            "provider__user", "customer"
+            "provider__user", "customer", "review"
+        ).prefetch_related("history__actor", "issues__reporter").annotate(
+            has_time_conflict=Exists(conflicts)
         )
 
 
 class ProviderBookingResponse(APIView):
     permission_classes = [IsProvider]
 
+    @transaction.atomic
     def post(self, request, pk):
         booking = get_object_or_404(
-            BookingRequest.objects.select_related("provider__user", "customer"),
+            BookingRequest.objects.select_for_update().select_related("provider__user", "customer"),
             pk=pk,
             provider__user=request.user,
         )
-        if booking.status != BookingRequest.Status.REQUESTED:
-            return Response({"detail": "This booking request has already been handled."}, status=400)
-
         serializer = BookingResponseSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        booking.status = (
-            BookingRequest.Status.ACCEPTED
-            if serializer.validated_data["action"] == "accept"
-            else BookingRequest.Status.DECLINED
-        )
-        booking.save(update_fields=["status", "updated_at"])
+        action = serializer.validated_data["action"]
+        allowed_actions = {
+            BookingRequest.Status.REQUESTED: ("accept", "decline"),
+            BookingRequest.Status.ACCEPTED: ("complete",),
+            BookingRequest.Status.DECLINED: ("accept",),
+        }
+        if action not in allowed_actions.get(booking.status, ()):
+            return Response({"detail": "That action is not available for this booking."}, status=400)
+        if action == "accept" and booking.status == BookingRequest.Status.DECLINED:
+            if booking.preferred_datetime <= timezone.now():
+                raise ValidationError({"detail": "A past booking request can’t be accepted."})
+            another_active_booking = BookingRequest.objects.filter(
+                provider=booking.provider,
+                customer=booking.customer,
+                status__in=(BookingRequest.Status.REQUESTED, BookingRequest.Status.ACCEPTED),
+            ).exclude(pk=booking.pk).exists()
+            if another_active_booking:
+                raise ValidationError({
+                    "detail": "This request can’t be accepted while another booking with this customer is active."
+                })
+        booking.status = {
+            "accept": BookingRequest.Status.ACCEPTED,
+            "decline": BookingRequest.Status.DECLINED,
+            "complete": BookingRequest.Status.COMPLETED,
+        }[action]
+        event_type = {
+            "accept": BookingEvent.Type.ACCEPTED,
+            "decline": BookingEvent.Type.DECLINED,
+            "complete": BookingEvent.Type.COMPLETED,
+        }[action]
+        if action == "accept" and booking.accepted_at is None:
+            booking.accepted_at = timezone.now()
+        if action == "decline":
+            booking.decline_reason = serializer.validated_data["reason"]
+        elif action == "accept":
+            booking.decline_reason = ""
+        booking.save(update_fields=["status", "decline_reason", "accepted_at", "updated_at"])
+        record_booking_event(booking, event_type, request.user, booking.decline_reason if action == "decline" else "")
         notify_booking_updated(booking)
-        return Response(BookingRequestSerializer(booking).data)
+        return Response(BookingRequestSerializer(booking, context={"request": request}).data)
+
+
+class BookingCancellation(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        booking = get_object_or_404(
+            BookingRequest.objects.select_for_update().filter(
+                Q(customer=request.user) | Q(provider__user=request.user)
+            ).select_related("provider__user", "customer"),
+            pk=pk,
+        )
+        if booking.status not in (BookingRequest.Status.REQUESTED, BookingRequest.Status.ACCEPTED):
+            raise ValidationError({"detail": "Only pending or accepted bookings can be cancelled."})
+        if booking.preferred_datetime <= timezone.now():
+            raise ValidationError({"detail": "A booking can’t be cancelled after its appointment time."})
+        serializer = BookingCancellationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        booking.status = BookingRequest.Status.CANCELLED
+        booking.proposed_datetime = None
+        booking.reschedule_proposed_by = None
+        booking.save(update_fields=[
+            "status", "proposed_datetime", "reschedule_proposed_by", "updated_at",
+        ])
+        reason = serializer.validated_data.get("reason", "")
+        record_booking_event(booking, BookingEvent.Type.CANCELLED, request.user, reason)
+        notify_booking_cancelled(booking, request.user, reason)
+        return Response(BookingRequestSerializer(booking, context={"request": request}).data)
+
+
+class BookingIssueCreate(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        booking = get_object_or_404(
+            BookingRequest.objects.select_for_update().filter(
+                Q(customer=request.user) | Q(provider__user=request.user)
+            ).select_related("provider__user", "customer"),
+            pk=pk,
+        )
+        serializer = BookingIssueCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        issue_type = serializer.validated_data["issue_type"]
+        details = serializer.validated_data["details"]
+        if issue_type == BookingIssue.Type.NO_SHOW:
+            if booking.status != BookingRequest.Status.ACCEPTED:
+                raise ValidationError({"detail": "A no-show can only be reported for an accepted appointment."})
+            if booking.preferred_datetime > timezone.now():
+                raise ValidationError({"detail": "A no-show can only be reported after the appointment time."})
+        elif booking.status not in (BookingRequest.Status.COMPLETED, BookingRequest.Status.NO_SHOW):
+            raise ValidationError({"detail": "A dispute can be filed after completion or a no-show report."})
+        if BookingIssue.objects.filter(
+            booking=booking,
+            issue_type=issue_type,
+            status=BookingIssue.Status.PENDING,
+        ).exists():
+            raise ValidationError({"detail": "There is already a pending issue of this type for this booking."})
+
+        issue = BookingIssue.objects.create(
+            booking=booking,
+            reporter=request.user,
+            issue_type=issue_type,
+            details=details,
+        )
+        event_type = (
+            BookingEvent.Type.NO_SHOW
+            if issue_type == BookingIssue.Type.NO_SHOW
+            else BookingEvent.Type.ISSUE_REPORTED
+        )
+        record_booking_event(booking, event_type, request.user, details)
+        if issue_type == BookingIssue.Type.NO_SHOW:
+            booking.status = BookingRequest.Status.NO_SHOW
+            booking.proposed_datetime = None
+            booking.reschedule_proposed_by = None
+            booking.save(update_fields=[
+                "status", "proposed_datetime", "reschedule_proposed_by", "updated_at",
+            ])
+            notify_booking_no_show(booking, request.user)
+        else:
+            notify_booking_issue_reported(issue, request.user)
+        return Response(BookingRequestSerializer(booking, context={"request": request}).data, status=201)
+
+
+class MyBookingIssues(generics.ListAPIView):
+    serializer_class = BookingIssueSerializer
+    permission_classes = [IsAdminRole]
+    pagination_class = None
+
+    def get_queryset(self):
+        status = self.request.query_params.get("status", BookingIssue.Status.PENDING)
+        if status not in BookingIssue.Status.values:
+            raise ValidationError({"status": "Choose pending, resolved, or dismissed."})
+        return BookingIssue.objects.filter(status=status).select_related(
+            "booking__customer", "booking__provider__user", "reporter"
+        )
+
+
+class AdminBookingIssueReview(APIView):
+    permission_classes = [IsAdminRole]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        issue = get_object_or_404(
+            BookingIssue.objects.select_for_update().select_related(
+                "booking__customer", "booking__provider__user", "reporter"
+            ),
+            pk=pk,
+            status=BookingIssue.Status.PENDING,
+        )
+        serializer = BookingIssueReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        issue.status = serializer.validated_data["status"]
+        issue.admin_note = serializer.validated_data.get("admin_note", "").strip()
+        issue.save(update_fields=["status", "admin_note", "updated_at"])
+        event_type = (
+            BookingEvent.Type.ISSUE_RESOLVED
+            if issue.status == BookingIssue.Status.RESOLVED
+            else BookingEvent.Type.ISSUE_DISMISSED
+        )
+        record_booking_event(issue.booking, event_type, request.user, issue.admin_note)
+        notify_booking_issue_reviewed(issue)
+        return Response(BookingIssueSerializer(issue).data)
+
+
+class BookingReschedule(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        booking = get_object_or_404(
+            BookingRequest.objects.filter(
+                Q(customer=request.user) | Q(provider__user=request.user)
+            ).select_for_update().select_related("provider", "provider__user", "customer"),
+            pk=pk,
+        )
+        if booking.status != BookingRequest.Status.ACCEPTED:
+            raise ValidationError({"detail": "Only accepted appointments can be rescheduled."})
+        if booking.proposed_datetime:
+            raise ValidationError({"detail": "A reschedule proposal is already awaiting a response."})
+        serializer = BookingRescheduleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        proposed_datetime = serializer.validated_data["preferred_datetime"]
+        validate_provider_availability(booking.provider, proposed_datetime)
+        booking.proposed_datetime = proposed_datetime
+        booking.reschedule_proposed_by = request.user
+        booking.save(update_fields=["proposed_datetime", "reschedule_proposed_by", "updated_at"])
+        record_booking_event(
+            booking,
+            BookingEvent.Type.RESCHEDULE_PROPOSED,
+            request.user,
+            timezone.localtime(proposed_datetime).strftime("%b %d, %Y at %I:%M %p"),
+        )
+        notify_reschedule_proposed(booking)
+        return Response(BookingRequestSerializer(booking, context={"request": request}).data)
+
+
+class BookingRescheduleResponse(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        booking = get_object_or_404(
+            BookingRequest.objects.filter(
+                Q(customer=request.user) | Q(provider__user=request.user)
+            ).select_for_update().select_related("provider", "provider__user", "customer"),
+            pk=pk,
+        )
+        if booking.status != BookingRequest.Status.ACCEPTED or not booking.proposed_datetime:
+            raise ValidationError({"detail": "There is no reschedule proposal to respond to."})
+        if booking.reschedule_proposed_by_id == request.user.id:
+            raise ValidationError({"detail": "You can’t respond to your own reschedule proposal."})
+        serializer = BookingRescheduleResponseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        accepted = serializer.validated_data["action"] == "accept"
+        proposed_datetime = booking.proposed_datetime
+        proposer = booking.reschedule_proposed_by
+        if accepted:
+            if proposed_datetime <= timezone.now():
+                raise ValidationError({"detail": "A past appointment time can’t be accepted."})
+            validate_provider_availability(booking.provider, proposed_datetime)
+            booking.preferred_datetime = proposed_datetime
+            booking.reminder_sent_at = None
+            booking.same_day_reminder_sent_at = None
+        booking.proposed_datetime = None
+        booking.reschedule_proposed_by = None
+        booking.save(update_fields=[
+            "preferred_datetime", "proposed_datetime", "reschedule_proposed_by",
+            "reminder_sent_at", "same_day_reminder_sent_at", "updated_at",
+        ])
+        event_type = (
+            BookingEvent.Type.RESCHEDULE_ACCEPTED
+            if accepted
+            else BookingEvent.Type.RESCHEDULE_DECLINED
+        )
+        record_booking_event(
+            booking,
+            event_type,
+            request.user,
+            timezone.localtime(proposed_datetime).strftime("%b %d, %Y at %I:%M %p"),
+        )
+        notify_reschedule_decision(booking, proposer, proposed_datetime, accepted)
+        return Response(BookingRequestSerializer(booking, context={"request": request}).data)
+
+
+class CustomerBookingReviewCreate(generics.CreateAPIView):
+    serializer_class = ProviderReviewCreateSerializer
+    permission_classes = [IsCustomer]
+
+    def perform_create(self, serializer):
+        booking = get_object_or_404(
+            BookingRequest.objects.select_related("provider", "customer"),
+            pk=self.kwargs["pk"],
+            customer=self.request.user,
+        )
+        if booking.status != BookingRequest.Status.COMPLETED:
+            raise ValidationError({"detail": "You can review a booking after the provider marks it complete."})
+        if ProviderReview.objects.filter(booking=booking).exists():
+            raise ValidationError({"detail": "You have already reviewed this booking."})
+        serializer.save(booking=booking)
+
+
+class CustomerProviderReportCreate(generics.CreateAPIView):
+    serializer_class = ProviderReportCreateSerializer
+    permission_classes = [IsCustomer]
+
+    def perform_create(self, serializer):
+        provider = get_object_or_404(
+            ProviderProfile.objects.filter(status=S.VERIFIED),
+            pk=self.kwargs["pk"],
+        )
+        if ProviderReport.objects.filter(
+            provider=provider,
+            reporter=self.request.user,
+            status=ProviderReport.Status.PENDING,
+        ).exists():
+            raise ValidationError({"detail": "You already have a pending report about this provider."})
+        serializer.save(provider=provider, reporter=self.request.user)
+
+
+class AdminProviderReportList(generics.ListAPIView):
+    serializer_class = AdminProviderReportSerializer
+    permission_classes = [IsAdminRole]
+    pagination_class = None
+
+    def get_queryset(self):
+        status = self.request.query_params.get("status", ProviderReport.Status.PENDING)
+        if status not in ProviderReport.Status.values:
+            raise ValidationError({"status": "Choose pending, resolved, or dismissed."})
+        return ProviderReport.objects.filter(status=status).select_related(
+            "provider__user", "reporter"
+        )
+
+
+class AdminProviderReportReview(APIView):
+    permission_classes = [IsAdminRole]
+
+    def post(self, request, pk):
+        report = get_object_or_404(ProviderReport, pk=pk, status=ProviderReport.Status.PENDING)
+        serializer = AdminProviderReportReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        report.status = serializer.validated_data["status"]
+        report.admin_note = serializer.validated_data.get("admin_note", "").strip()
+        report.save(update_fields=["status", "admin_note", "updated_at"])
+        return Response(AdminProviderReportSerializer(report).data)
+
+
+class PublicProviderReviewList(generics.ListAPIView):
+    serializer_class = PublicProviderReviewSerializer
+    permission_classes = [AllowAny]
+    pagination_class = None
+
+    def get_queryset(self):
+        return ProviderReview.objects.filter(
+            booking__provider_id=self.kwargs["pk"],
+            booking__provider__status=S.VERIFIED,
+            booking__status=BookingRequest.Status.COMPLETED,
+        ).select_related("booking__customer")
+
+    def list(self, request, *args, **kwargs):
+        reviews = list(self.get_queryset())
+        average_rating = round(sum(review.rating for review in reviews) / len(reviews), 1) if reviews else None
+        return Response({
+            "count": len(reviews),
+            "average_rating": average_rating,
+            "results": self.get_serializer(reviews, many=True).data,
+        })
 
 
 class MyNotifications(generics.ListAPIView):

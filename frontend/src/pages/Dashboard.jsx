@@ -1,14 +1,46 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { api } from "../api";
+import { api, fieldErrors } from "../api";
 import { useAuth } from "../AuthContext";
+import BookingRescheduleControls from "../components/BookingRescheduleControls";
+import BookingReviewForm from "../components/BookingReviewForm";
+import BookingLifecycleControls from "../components/BookingLifecycleControls";
+import FeaturedProviderWork from "../components/FeaturedProviderWork";
+import ProviderAvailabilityManager from "../components/ProviderAvailabilityManager";
 import StatusBadge from "../components/StatusBadge";
 
 const BOOKING_STATUS_CLASS = {
   requested: "text-bg-warning",
   accepted: "text-bg-success",
   declined: "text-bg-secondary",
+  completed: "text-bg-primary",
+  cancelled: "text-bg-secondary",
+  no_show: "text-bg-danger",
 };
+const BOOKING_STATUS_LABEL = {
+  requested: "Pending confirmation",
+  accepted: "Accepted",
+  declined: "Declined",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  no_show: "No-show reported",
+};
+
+function replaceProviderBooking(bookings, updated) {
+  const next = bookings.map((booking) => booking.id === updated.id ? updated : booking);
+  return next.map((booking) => {
+    if (!["requested", "accepted", "declined"].includes(booking.status)) {
+      return { ...booking, has_time_conflict: false };
+    }
+    const candidateTime = new Date(booking.proposed_datetime || booking.preferred_datetime).getTime();
+    const hasTimeConflict = next.some((other) =>
+      other.id !== booking.id &&
+      other.status === "accepted" &&
+      new Date(other.preferred_datetime).getTime() === candidateTime
+    );
+    return { ...booking, has_time_conflict: hasTimeConflict };
+  });
+}
 
 function CustomerDashboard({ user }) {
   const [bookings, setBookings] = useState([]);
@@ -33,7 +65,7 @@ function CustomerDashboard({ user }) {
   }, [bookingsRetry]);
 
   return (
-    <main className="container py-4 py-lg-5 dashboard">
+    <div className="container py-4 py-lg-5">
       <p className="dashboard-eyebrow mb-2">CUSTOMER DASHBOARD</p>
       <h1 className="dashboard-title">Welcome back, {firstName}</h1>
       <p className="text-muted mb-4">Find the right local professional for your next job.</p>
@@ -56,10 +88,10 @@ function CustomerDashboard({ user }) {
       <section className="dashboard-panel mb-4" aria-labelledby="customer-bookings-heading">
         <div className="d-flex justify-content-between align-items-center gap-2 mb-3">
           <div>
-            <h2 id="customer-bookings-heading" className="h5 mb-1">My booking requests</h2>
-            <p className="text-muted small mb-0">Check provider responses to your requests.</p>
+            <h2 id="customer-bookings-heading" className="h5 mb-1">Recent bookings</h2>
+            <p className="text-muted small mb-0">Check the latest updates to your requests.</p>
           </div>
-          <Link to="/providers" className="btn btn-sm btn-outline-secondary">Find a fundi</Link>
+          <Link to="/customer/activities" className="btn btn-sm btn-outline-secondary">View all bookings</Link>
         </div>
         {bookingsState === "loading" ? (
           <p className="text-muted mb-0" role="status">Loading your booking requests…</p>
@@ -74,7 +106,7 @@ function CustomerDashboard({ user }) {
           <p className="text-muted mb-0">You haven’t requested a booking yet.</p>
         ) : (
           <div className="d-grid gap-2">
-            {bookings.map((booking) => (
+            {bookings.slice(0, 2).map((booking) => (
               <article className="border rounded-3 p-3" key={booking.id}>
                 <div className="d-flex flex-wrap justify-content-between gap-2">
                   <div>
@@ -83,21 +115,46 @@ function CustomerDashboard({ user }) {
                       Preferred: {new Date(booking.preferred_datetime).toLocaleString()}
                     </p>
                     {booking.message && <p className="small mb-0">{booking.message}</p>}
+                    {booking.decline_reason && (
+                      <p className="small text-danger mt-2 mb-0">
+                        <strong>Provider’s reason:</strong> {booking.decline_reason}
+                      </p>
+                    )}
                   </div>
                   <span className={`badge align-self-start ${BOOKING_STATUS_CLASS[booking.status]}`}>
-                    {booking.status}
+                    {BOOKING_STATUS_LABEL[booking.status] || booking.status}
                   </span>
                 </div>
+                {booking.status === "completed" && !booking.has_review && (
+                  <BookingReviewForm
+                    booking={booking}
+                    onSubmitted={() => setBookings((current) => current.map((item) =>
+                      item.id === booking.id ? { ...item, has_review: true } : item
+                    ))}
+                  />
+                )}
+                {booking.has_review && (
+                  <p className="small text-success mt-3 mb-0">
+                    Review posted. <Link to={`/providers/${booking.provider_id}`}>View provider profile</Link>
+                  </p>
+                )}
+                <BookingLifecycleControls
+                  booking={booking}
+                  onUpdate={(updated) => setBookings((current) => current.map((item) =>
+                    item.id === updated.id ? updated : item
+                  ))}
+                />
               </article>
             ))}
           </div>
         )}
       </section>
 
+      <FeaturedProviderWork />
+
       <div className="row g-3">
         <div className="col-md-6">
           <section className="dashboard-panel h-100">
-            <div className="dashboard-icon" aria-hidden="true">⌕</div>
             <h3 className="h5">Browse verified providers</h3>
             <p className="text-muted mb-3">
               Search for a service and narrow results by category or county.
@@ -107,15 +164,14 @@ function CustomerDashboard({ user }) {
         </div>
         <div className="col-md-6">
           <section className="dashboard-panel h-100">
-            <div className="dashboard-icon dashboard-icon-trust" aria-hidden="true">✓</div>
             <h3 className="h5">Look for the verified badge</h3>
             <p className="text-muted mb-0">
               Providers shown in search have been reviewed by Fundiva. Check their experience, service details, and location before reaching out.
             </p>
           </section>
         </div>
-      </div>
-    </main>
+    </div>
+    </div>
   );
 }
 
@@ -131,6 +187,8 @@ function ProviderDashboard({ user }) {
   const [bookingsRetry, setBookingsRetry] = useState(0);
   const [bookingBusyId, setBookingBusyId] = useState(null);
   const [bookingActionError, setBookingActionError] = useState("");
+  const [decliningBookingId, setDecliningBookingId] = useState(null);
+  const [declineReason, setDeclineReason] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -180,15 +238,17 @@ function ProviderDashboard({ user }) {
     return () => { active = false; };
   }, [bookingsRetry]);
 
-  const respondToBooking = async (booking, action) => {
+  const respondToBooking = async (booking, action, reason = "") => {
     setBookingActionError("");
     setBookingBusyId(booking.id);
     try {
       const updated = await api(`/providers/me/bookings/${booking.id}/respond/`, {
         method: "POST",
-        body: { action },
+        body: { action, ...(action === "decline" ? { reason } : {}) },
       });
-      setBookings((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setBookings((current) => replaceProviderBooking(current, updated));
+      setDecliningBookingId(null);
+      setDeclineReason("");
     } catch (error) {
       const messages = Object.values(error || {}).flat();
       setBookingActionError(messages[0] || "Couldn’t update the booking request. Please try again.");
@@ -198,6 +258,7 @@ function ProviderDashboard({ user }) {
   };
 
   const firstName = user.first_name?.trim() || "there";
+  const pendingBookingCount = bookings.filter((booking) => booking.status === "requested").length;
   const checklist = profile && [
     ["Service category", Boolean(profile.category)],
     ...(profile.category_name?.toLowerCase() === "other"
@@ -236,7 +297,7 @@ function ProviderDashboard({ user }) {
   const statusMessage = profile ? messages[profile.status] : null;
 
   return (
-    <main className="container py-4 py-lg-5 dashboard">
+    <div className="container py-4 py-lg-5">
       <p className="dashboard-eyebrow mb-2">PROVIDER DASHBOARD</p>
       <h1 className="dashboard-title">Welcome back, {firstName}</h1>
       <p className="text-muted mb-4">Manage your profile and keep track of your verification.</p>
@@ -301,6 +362,8 @@ function ProviderDashboard({ user }) {
             </div>
           </section>
 
+          <ProviderAvailabilityManager />
+
           <section className="dashboard-panel mb-4" aria-labelledby="provider-work-heading">
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
               <div>
@@ -344,6 +407,7 @@ function ProviderDashboard({ user }) {
                 <h2 id="provider-bookings-heading" className="h5 mb-1">Booking requests</h2>
                 <p className="text-muted small mb-0">Review requests and respond to customers.</p>
               </div>
+              <span className="badge text-bg-warning">{pendingBookingCount} pending</span>
             </div>
             {bookingActionError && <div className="alert alert-danger py-2" role="alert">{bookingActionError}</div>}
             {bookingsState === "loading" ? (
@@ -367,13 +431,18 @@ function ProviderDashboard({ user }) {
                         <p className="small text-muted mb-1">
                           Preferred: {new Date(booking.preferred_datetime).toLocaleString()}
                         </p>
-                        {booking.customer_phone && <p className="small mb-1">Phone: {booking.customer_phone}</p>}
                         {booking.message && <p className="small mb-0">{booking.message}</p>}
                       </div>
                       <span className={`badge align-self-start ${BOOKING_STATUS_CLASS[booking.status]}`}>
-                        {booking.status}
+                        {BOOKING_STATUS_LABEL[booking.status] || booking.status}
                       </span>
                     </div>
+                    {booking.has_time_conflict && (
+                      <div className="alert alert-warning py-2 mt-3 mb-0" role="status">
+                        Another accepted booking is scheduled for this exact start time. Review your availability before responding.
+                        This is a warning; you can still decide whether to accept.
+                      </div>
+                    )}
                     {booking.status === "requested" && (
                       <div className="d-flex gap-2 mt-3">
                         <button
@@ -388,12 +457,92 @@ function ProviderDashboard({ user }) {
                           type="button"
                           className="btn btn-sm btn-outline-danger"
                           disabled={bookingBusyId !== null}
-                          onClick={() => respondToBooking(booking, "decline")}
+                          onClick={() => {
+                            setDecliningBookingId(booking.id);
+                            setDeclineReason("");
+                          }}
                         >
                           Decline
                         </button>
                       </div>
                     )}
+                    {booking.status === "requested" && decliningBookingId === booking.id && (
+                      <form
+                        className="mt-3"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          respondToBooking(booking, "decline", declineReason);
+                        }}
+                      >
+                        <label className="form-label fw-semibold" htmlFor={`decline-reason-${booking.id}`}>
+                          Reason for declining
+                        </label>
+                        <textarea
+                          id={`decline-reason-${booking.id}`}
+                          className="form-control mb-2"
+                          rows={2}
+                          maxLength={500}
+                          value={declineReason}
+                          onChange={(event) => setDeclineReason(event.target.value)}
+                          required
+                          disabled={bookingBusyId !== null}
+                        />
+                        <div className="d-flex gap-2">
+                          <button type="submit" className="btn btn-sm btn-danger" disabled={bookingBusyId !== null}>
+                            {bookingBusyId === booking.id ? "Declining…" : "Submit decline"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary"
+                            disabled={bookingBusyId !== null}
+                            onClick={() => {
+                              setDecliningBookingId(null);
+                              setDeclineReason("");
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                    {booking.status === "declined" && (
+                      <div className="mt-3">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-primary"
+                          disabled={bookingBusyId !== null}
+                          onClick={() => respondToBooking(booking, "accept")}
+                        >
+                          {bookingBusyId === booking.id ? "Updating…" : "Re-accept declined request"}
+                        </button>
+                        <p className="small text-muted mt-2 mb-0">
+                          You can accept it if there isn’t another active booking with this customer.
+                        </p>
+                      </div>
+                    )}
+                    {booking.status === "accepted" && (
+                      <div className="mt-3">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-blue"
+                          disabled={bookingBusyId !== null}
+                          onClick={() => respondToBooking(booking, "complete")}
+                        >
+                          {bookingBusyId === booking.id ? "Updating…" : "Mark job complete"}
+                        </button>
+                        <p className="small text-muted mt-2 mb-0">The customer can leave a review after you mark the job complete.</p>
+                      </div>
+                    )}
+                    {booking.status === "accepted" && (
+                      <BookingRescheduleControls
+                        booking={booking}
+                        onUpdate={(updated) => setBookings((current) => replaceProviderBooking(current, updated))}
+                      />
+                    )}
+                    <BookingLifecycleControls
+                      booking={booking}
+                      onUpdate={(updated) => setBookings((current) => replaceProviderBooking(current, updated))}
+                    />
                   </article>
                 ))}
               </div>
@@ -415,9 +564,6 @@ function ProviderDashboard({ user }) {
                 <ul className="dashboard-checklist list-unstyled mb-0">
                   {checklist.map(([label, complete]) => (
                     <li key={label} className="d-flex align-items-center gap-2 py-2">
-                      <span className={complete ? "checklist-mark is-complete" : "checklist-mark"} aria-hidden="true">
-                        {complete ? "✓" : "○"}
-                      </span>
                       <span>{label}</span>
                       <span className="ms-auto small text-muted">{complete ? "Added" : "Needed"}</span>
                     </li>
@@ -427,7 +573,6 @@ function ProviderDashboard({ user }) {
             </div>
             <div className="col-lg-5">
               <section className="dashboard-panel h-100">
-                <div className="dashboard-icon dashboard-icon-trust" aria-hidden="true">i</div>
                 <h3 className="h5">Who verifies providers?</h3>
                 <p className="text-muted mb-0">
                   Fundiva administrators review the information and ID document you submit. Your account is not verified automatically when you sign in.
@@ -438,7 +583,7 @@ function ProviderDashboard({ user }) {
           </div>
         </>
       )}
-    </main>
+    </div>
   );
 }
 
@@ -449,7 +594,7 @@ export default function Dashboard() {
   if (user.role === "provider") return <ProviderDashboard user={user} />;
 
   return (
-    <main className="container py-4 py-lg-5 dashboard">
+    <div className="container py-4 py-lg-5">
       <p className="dashboard-eyebrow mb-2">ADMIN WORKSPACE</p>
       <h1 className="dashboard-title">Welcome back</h1>
       <p className="text-muted mb-4">Review provider submissions and help keep the directory trustworthy.</p>
@@ -460,6 +605,6 @@ export default function Dashboard() {
         </div>
         <Link to="/admin/verification" className="btn btn-blue">Review providers <span aria-hidden="true">→</span></Link>
       </section>
-    </main>
+    </div>
   );
 }
