@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, fieldErrors } from "../api";
 
 function messageFrom(error) {
@@ -18,6 +18,8 @@ export default function ProviderPortfolio() {
   const [editingId, setEditingId] = useState(null);
   const [editCaption, setEditCaption] = useState("");
   const [editImage, setEditImage] = useState(null);
+  const [viewingItem, setViewingItem] = useState(null);
+  const viewDialog = useRef(null);
 
   const load = () => {
     setLoading(true);
@@ -29,6 +31,12 @@ export default function ProviderPortfolio() {
   };
 
   useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    if (viewingItem && viewDialog.current && !viewDialog.current.open) {
+      viewDialog.current.showModal();
+    }
+  }, [viewingItem]);
 
   const addItem = async (event) => {
     event.preventDefault();
@@ -137,7 +145,7 @@ export default function ProviderPortfolio() {
       ) : (
         <div className="row g-3">
           {items.map((item) => (
-            <div className="col-sm-6 col-lg-4" key={item.id}>
+            <div className="col-sm-6 col-lg-3" key={item.id}>
               <article className="card card-auth h-100 overflow-hidden">
                 <img src={item.image} alt={item.caption || "Provider work sample"} className="portfolio-image" loading="lazy" />
                 <div className="card-body">
@@ -158,7 +166,8 @@ export default function ProviderPortfolio() {
                   ) : (
                     <>
                       <p className="mb-3">{item.caption || <span className="text-muted">No caption</span>}</p>
-                      <div className="d-flex gap-2">
+                      <div className="d-flex flex-wrap gap-2">
+                        <button type="button" className="btn btn-sm btn-outline-primary" disabled={busy} onClick={() => setViewingItem(item)}>View</button>
                         <button type="button" className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={() => beginEdit(item)}>Edit</button>
                         <button type="button" className="btn btn-sm btn-outline-danger" disabled={busy} onClick={() => deleteItem(item)}>Delete</button>
                       </div>
@@ -169,6 +178,28 @@ export default function ProviderPortfolio() {
             </div>
           ))}
         </div>
+      )}
+
+      {viewingItem && (
+        <dialog
+          ref={viewDialog}
+          className="portfolio-view-dialog"
+          aria-labelledby="portfolio-view-title"
+          onClose={() => setViewingItem(null)}
+        >
+          <div className="d-flex justify-content-between align-items-start gap-3 mb-3">
+            <h2 id="portfolio-view-title" className="h5 mb-0">
+              {viewingItem.caption || "Work photo"}
+            </h2>
+            <button type="button" className="btn-close" aria-label="Close" onClick={() => viewDialog.current?.close()} />
+          </div>
+          <img
+            src={viewingItem.image}
+            alt={viewingItem.caption || "Provider work sample"}
+            className="portfolio-view-image"
+          />
+          {viewingItem.caption && <p className="text-muted mt-3 mb-0">{viewingItem.caption}</p>}
+        </dialog>
       )}
     </main>
   );

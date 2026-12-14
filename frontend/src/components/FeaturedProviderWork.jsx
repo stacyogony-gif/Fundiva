@@ -49,12 +49,12 @@ export default function FeaturedProviderWork() {
       ) : (
         <div className="row g-3">
           {work.map((item) => (
-            <div className="col-6 col-lg-4" key={item.id}>
+            <div className="col-6 col-lg-3" key={item.id}>
               <Link to={`/providers/${item.provider_id}`} className="featured-work-card card card-auth h-100 overflow-hidden">
                 <img
                   src={item.image}
                   alt={item.caption || `${item.provider_name} work sample`}
-                  className="portfolio-image"
+                  className="portfolio-image featured-work-image"
                   loading="lazy"
                 />
                 <div className="card-body py-2">

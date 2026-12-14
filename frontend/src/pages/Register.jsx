@@ -8,7 +8,14 @@ export default function Register() {
   const { register, login } = useAuth();
   const nav = useNavigate();
   const location = useLocation();
-  const [f, setF] = useState({ first_name: "", last_name: "", email: "", phone: "", password: "", role: "customer" });
+  const [f, setF] = useState(() => ({
+    first_name: "",
+    last_name: "",
+    email: "",
+    phone: "",
+    password: "",
+    role: location.state?.role || "customer",
+  }));
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
   const on = (e) => setF({ ...f, [e.target.name]: e.target.value });
